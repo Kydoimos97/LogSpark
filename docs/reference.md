@@ -51,6 +51,7 @@ logger.configure(handler=SparkJsonHandler())
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `stream` | `SupportsWrite` | `sys.stdout` | Output stream |
+| `traceback_policy` | `TracebackOptions \| None` | `None` | How exceptions are written into `exc_info`: `HIDE` gives type and message, `COMPACT` adds the raising frame, `FULL` the whole traceback on one line. `None` writes type, message and the raising frame. |
 
 **Output invariants:**
 

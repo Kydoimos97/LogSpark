@@ -5,6 +5,11 @@ from ..Formatters.SparkBaseFormatter import SparkBaseFormatter
 from ..Types.Options import TracebackOptions
 
 
+def _single_line(text: str) -> str:
+    """Flatten a text to one line for a JSON field value."""
+    return text.replace("\n", " ").replace("\r", " ").strip()
+
+
 class SparkJsonFormatter(SparkBaseFormatter):
     """
     JSON formatter that enforces a strict single-line-per-record invariant.
@@ -53,8 +58,11 @@ class SparkJsonFormatter(SparkBaseFormatter):
         tb_policy = getattr(record, "traceback_policy", self._tb_policy)
         if record.exc_info:
             if tb_policy == TracebackOptions.HIDE:
+                # HIDE keeps the exception type and message, without location
+                exc_type, exc_value = record.exc_info[0], record.exc_info[1]
+                name = exc_type.__name__ if exc_type is not None else "UnknownError"
+                record.exc_text = _single_line(f"{name}: {exc_value}")
                 record.exc_info = None
-                record.exc_text = None
             else:
                 if not record.exc_text:
                     record.exc_text = self.formatException(record.exc_info)
@@ -62,7 +70,9 @@ class SparkJsonFormatter(SparkBaseFormatter):
                 record.exc_info = None
         elif record.exc_text:
             if tb_policy == TracebackOptions.HIDE:
-                record.exc_text = None
+                # The last line of a rendered traceback is "Type: message"
+                lines = [line for line in record.exc_text.splitlines() if line.strip()]
+                record.exc_text = _single_line(lines[-1]) if lines else None
             else:
                 record.exc_text = record.exc_text.replace("\n", " ").replace("\r", " ").strip()
 
