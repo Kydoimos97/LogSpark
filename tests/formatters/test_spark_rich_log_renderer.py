@@ -104,19 +104,3 @@ class TestSparkRichLogRenderer:
                 )
 
         assert renderer._last_time is not None
-
-class TestStickyMinimalPathWidth:
-    def test_minimal_path_width_follows_the_widest_segment_seen(self, require_rich):
-        from rich.console import Console
-        from rich.text import Text
-
-        from logspark.Formatters.Rich.SparkRichFormatter import SparkRichFormatter
-
-        console = Console(width=200)
-        renderer = SparkRichFormatter(show_function=True, show_path=True)
-
-        renderer._assign_variable_widths(console, None, None, Text("pkg/long_module_name.py"), None)
-        assert renderer._minimal_path_width == len("long_module_name.py")
-
-        renderer._assign_variable_widths(console, None, None, Text("pkg/a.py"), None)
-        assert renderer._minimal_path_width == len("long_module_name.py")

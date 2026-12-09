@@ -441,9 +441,7 @@ class SparkRichFormatter:
         if path_renderable is not None:
             min_path_width = self._get_minimal_path_split(path_renderable)
             if has_space:
-                # Sticky minimum: the path column never shrinks below the
-                # widest segment seen so far, so it does not jitter per line.
-                min_path_width = max(min_path_width, self._minimal_path_width)
+                min_path_width = max(path_width, self._minimal_path_width)
                 self._minimal_path_width = min_path_width
         else:
             min_path_width = 0
