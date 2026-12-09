@@ -49,7 +49,6 @@ source = "vcs"
 include = [
   "logspark",
   "logspark/py.typed",
-  "logspark/typings/**/*.pyi",
   "pyproject.toml",
   "README.md",
   "LICENSE",
@@ -57,10 +56,6 @@ include = [
 
 [tool.hatch.build.targets.wheel]
 packages = [ "logspark" ]
-
-[tool.hatch.build.targets.wheel.shared-data]
-"logspark/py.typed" = "logspark/py.typed"
-"logspark/typings" = "logspark/typings"
 
 [tool.pytest.ini_options]
 testpaths = [ "tests" ]

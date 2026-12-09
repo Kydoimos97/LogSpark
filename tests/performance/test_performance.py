@@ -65,53 +65,54 @@ class TestDeepCallStackPerformance:
                 request, capsys, f"Deep call stack times: {list(zip(depths, times, strict=False))}"
             )
 
-    def test_fast_mode_performance_benefit(self, fresh_logger, request, capsys):
-        """Test that LOGSPARK_MODE=fast provides performance benefit"""
-        starting_val = os.environ.get("LOGSPARK_MODE", "")
+    def _best_time(self, mode: str | None, repeats: int = 5, iterations: int = 500) -> float:
+        """Best wall time of ``repeats`` runs, on a logger of its own with its own buffer."""
+        from logspark.Core import SparkLogger
 
+        if mode is None:
+            os.environ.pop("LOGSPARK_MODE", None)
+        else:
+            os.environ["LOGSPARK_MODE"] = mode
+        logger = SparkLogger(f"perf-{mode or 'default'}")
+        logger.configure(handler=logging.StreamHandler(StringIO()))
         try:
-            with StringIO() as devnull:
-                handler = logging.StreamHandler(devnull)
-
-                # Test with default mode (accurate call-site resolution)
-                os.environ.pop("LOGSPARK_MODE", None)
-                fresh_logger.configure()
-                fresh_logger.freeze()
-
+            for _i in range(100):  # warm up caches and the stacklevel calibration
+                self.create_deep_call_stack(10, logger)
+            best = float("inf")
+            for _r in range(repeats):
                 start_time = time.perf_counter()
-                for _i in range(1000):
-                    self.create_deep_call_stack(10, fresh_logger)
-                slow_time = time.perf_counter() - start_time
-
-                # Reset logger for fast mode test
-                fresh_logger._configured = None
-                fresh_logger._frozen = False
-                if fresh_logger._stdlib_logger:
-                    fresh_logger._stdlib_logger.handlers.clear()
-
-                # Test with fast mode (performance optimized)
-                os.environ["LOGSPARK_MODE"] = "fast"
-                fresh_logger.configure()
-                fresh_logger.freeze()
-
-                start_time = time.perf_counter()
-                for _i in range(1000):
-                    self.create_deep_call_stack(10, fresh_logger)
-                fast_time = time.perf_counter() - start_time
-
-                _debug_print(request, capsys, f"Default mode time: {slow_time:.4f}s")
-                _debug_print(request, capsys, f"Fast mode time: {fast_time:.4f}s")
-                _debug_print(request, capsys, f"Speedup: {slow_time / fast_time:.2f}x")
-
-                # Fast mode must be at least as fast as default mode (10% tolerance for CI timer jitter)
-                assert fast_time <= slow_time * 1.10, (
-                    f"Fast mode should not be slower than default mode: {fast_time:.4f}s vs {slow_time:.4f}s"
-                )
+                for _i in range(iterations):
+                    self.create_deep_call_stack(10, logger)
+                best = min(best, time.perf_counter() - start_time)
+            return best
         finally:
-            if starting_val:
-                os.environ["LOGSPARK_MODE"] = starting_val
-            else:
+            logger._reset()
+
+    def test_fast_mode_performance_benefit(self, request, capsys):
+        """LOGSPARK_MODE=fast must not be slower than the default callsite resolution.
+
+        Both modes write through the same kind of handler, so the only difference
+        measured is callsite resolution. Each mode is warmed up first, and the best
+        of several runs is compared, to keep timer jitter and ordering out of it.
+        """
+        starting_val = os.environ.get("LOGSPARK_MODE")
+        try:
+            slow_time = self._best_time(None)
+            fast_time = self._best_time("fast")
+        finally:
+            if starting_val is None:
                 os.environ.pop("LOGSPARK_MODE", None)
+            else:
+                os.environ["LOGSPARK_MODE"] = starting_val
+
+        _debug_print(request, capsys, f"Default mode time: {slow_time:.4f}s")
+        _debug_print(request, capsys, f"Fast mode time: {fast_time:.4f}s")
+        _debug_print(request, capsys, f"Speedup: {slow_time / fast_time:.2f}x")
+
+        # 10% tolerance for timer jitter on shared CI runners
+        assert fast_time <= slow_time * 1.10, (
+            f"Fast mode should not be slower than default mode: {fast_time:.4f}s vs {slow_time:.4f}s"
+        )
 
 
 class TestHighVolumeLoggingPerformance:

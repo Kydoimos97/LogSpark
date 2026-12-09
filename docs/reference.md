@@ -51,6 +51,7 @@ logger.configure(handler=SparkJsonHandler())
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `stream` | `SupportsWrite` | `sys.stdout` | Output stream |
+| `traceback_policy` | `TracebackOptions \| None` | `None` | How exceptions are written into `exc_info`: `HIDE` gives type and message, `COMPACT` adds the raising frame, `FULL` the whole traceback on one line. `None` writes type, message and the raising frame. |
 
 **Output invariants:**
 
@@ -131,7 +132,7 @@ from logspark.Types.Options import PathResolutionSetting
 f = PathNormalizationFilter(resolution_mode=PathResolutionSetting.RELATIVE)
 ```
 
-After this filter runs, the record carries `record.spark.filepath`, `record.spark.filename`, `record.spark.lineno`, and `record.spark.uri`.
+After this filter runs, the record carries `record.spark.filepath`, `record.spark.filename`, `record.spark.lineno`, and `record.spark.uri`: the location of the log call, which log headers show. For a record with a traceback it also carries `record.spark.exc_filepath`, `record.spark.exc_filename`, `record.spark.exc_lineno` and `record.spark.exc_function`: the frame where the exception was raised, which the `COMPACT` traceback line shows. The filter normalises both paths and leaves line numbers and function names as they are.
 
 ---
 

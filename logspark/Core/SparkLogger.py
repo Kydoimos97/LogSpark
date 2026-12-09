@@ -3,7 +3,6 @@ import threading
 from typing import Any
 
 from .._Internal.Func import emit_warning, resolve_stacklevel, validate_level
-from .._Internal.State import is_fast_mode
 from .._Internal.State.Env import is_dependency_available
 from ..Filters import PathNormalizationFilter
 from ..Filters.DDTraceInjectionFilter import DDTraceInjectionFilter
@@ -76,6 +75,10 @@ class SparkLogger(logging.Logger):
         self._ensure_config()
         self._log(logging.CRITICAL, msg, *args, **kwargs)
 
+    # stdlib binds ``fatal`` to ``Logger.critical``; bind it to the override so
+    # it gets the same pre-configuration handling.
+    fatal = critical
+
     def exception(self, msg: object, *args: object, **kwargs: Any) -> None:
         """
         Log a message at ERROR level and attach current exception information.
@@ -119,9 +122,9 @@ class SparkLogger(logging.Logger):
         frozen instance raises ``FrozenClassException``.
 
         When no handler is supplied, a ``SparkTerminalHandler`` is created with
-        the given ``traceback_policy`` and ``multiline`` settings. If
-        ``LOGSPARK_MODE=fast`` is set in the environment, a ``NullHandler`` is
-        used instead for maximum throughput.
+        the given ``traceback_policy`` and ``multiline`` settings. This holds in
+        every ``LOGSPARK_MODE``: ``fast`` changes how the callsite is resolved,
+        not whether records are written.
 
         The ``no_freeze=True`` flag is intended for advanced use cases (e.g.
         adding extra handlers or filters after initial configuration). Call
@@ -134,10 +137,8 @@ class SparkLogger(logging.Logger):
             log_level = validate_level(level)
 
             # Default to SparkTerminalHandler if none provided
-            if is_fast_mode() and handler is None:
-                # Fast logging with no explicit handler - use NullHandler for maximum speed
-                hdl: logging.Handler = logging.NullHandler()
-            elif handler is None:
+            hdl: logging.Handler
+            if handler is None:
                 hdl = SparkTerminalHandler(
                     level=log_level, traceback_policy=traceback_policy, multiline=multiline
                 )
@@ -169,11 +170,13 @@ class SparkLogger(logging.Logger):
         multiline: bool = True,
     ):
         """Apply filters, handler, level, and ddtrace injection to the logger."""
+        # dedupe=True: a second configure(no_freeze=True) replaces these filters
+        # instead of stacking a second copy of each.
         if traceback_policy is not None:
-            self.addFilter(TracebackPolicyFilter())
+            self.addFilter(TracebackPolicyFilter(), dedupe=True)
 
         if path_resolution is not None:
-            self.addFilter(PathNormalizationFilter(resolution_mode=path_resolution))
+            self.addFilter(PathNormalizationFilter(resolution_mode=path_resolution), dedupe=True)
 
         # Clear existing handlers but preserve filters (including ddtrace)
         self.eject_handlers()
@@ -249,7 +252,7 @@ class SparkLogger(logging.Logger):
         if self.frozen:
             raise FrozenClassException("Cannot add handlers to frozen logger")
         with self._lock:
-            for h in self.handlers:
+            for h in list(self.handlers):
                 if isinstance(hdlr, type(h)):
                     if dedupe:
                         self.handlers.remove(h)
@@ -276,7 +279,7 @@ class SparkLogger(logging.Logger):
         if self.frozen:
             raise FrozenClassException("Cannot add filters to frozen logger")
         with self._lock:
-            for f in self.filters:
+            for f in list(self.filters):
                 if isinstance(filter, type(f)):
                     if dedupe:
                         self.filters.remove(f)
@@ -349,7 +352,6 @@ class SparkLogger(logging.Logger):
         """
         with self._lock:
             # Tear down stdlib logger
-            name = self.name
             self._frozen = False
             for h in self.handlers[:]:
                 self.removeHandler(h)
@@ -357,10 +359,10 @@ class SparkLogger(logging.Logger):
 
             self.eject_filters()
 
-            logging.Logger.manager.loggerDict.pop(name, None)
-
-            # Removing from loggerDict prevents manager._clear_cache() from reaching
-            # this logger, so stale isEnabledFor cache entries must be cleared explicitly.
+            # SparkLogger is never registered in loggerDict, so manager._clear_cache()
+            # does not reach it; stale isEnabledFor cache entries are cleared here.
+            # (The registry is left alone: an entry under this name belongs to
+            # someone else's stdlib logger.)
             getattr(self, "_cache", {}).clear()
 
             # Reset instance state
@@ -391,10 +393,11 @@ class SparkLogger(logging.Logger):
         super()._log(level, msg, args, **kwargs)
 
     def _ensure_config(self) -> None:
-        """Emit unconfigured warning and attach pre-config handler if configure() has not been called."""
-        if self._configured is not True and not self._pre_config_setup_done:
-            self._emit_unconfigured_warning()
-            self._ensure_pre_config_setup()
+        """Emit the one-time unconfigured warning and make sure the pre-config handler is attached."""
+        if self._configured:
+            return
+        self._emit_unconfigured_warning()
+        self._ensure_pre_config_setup()
 
     def _ensure_pre_config_setup(self) -> None:
         """Attach SparkPreConfigHandler as a one-time fallback before configure() is called."""
@@ -402,9 +405,10 @@ class SparkLogger(logging.Logger):
             return
 
         with self._lock:
-            # Create stdlib logger with LogSpark defaults
+            # Handlers added before configure() (e.g. after _reset()) already
+            # receive the records, so no fallback is needed.
             if self.handlers:
-                self._raise_logger_name_conflict()
+                self._pre_config_setup_done = True
                 return
 
             self.setLevel(logging.INFO)
@@ -425,22 +429,3 @@ class SparkLogger(logging.Logger):
                 stacklevel=4,
             )
             self._unconfigured_warning_emitted = True
-
-    def _raise_logger_name_conflict(self) -> None:
-        """Raise RuntimeError when a conflicting logger name already exists in the registry."""
-        raise RuntimeError(
-            (
-                "\nLogSpark invariant violation detected.\n"
-                "    A logger named '{name}' already exists in the global logging registry.\n"
-                "    LogSpark requires exclusive ownership of its managed logger,\n"
-                "    to guarantee single-configuration, determinism, and auditability.\n"
-                "\n"
-                "    This indicates a race condition, re-entrant initialization,\n"
-                "    or external mutation of logging state prior to LogSpark configuration.\n"
-                "\n"
-                "    LogSpark cannot safely continue in this state and uphold its invariants.\n"
-                "    Ensure logging is configured exactly once, early in process startup,\n"
-                "    before any threads, workers, or process pools are created.\n"
-                "    No other code may create or configure this logger name.\n"
-            ).format(name=self._logger_name)
-        )

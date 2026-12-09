@@ -207,186 +207,53 @@ class TestHandlerSemanticEquivalence:
 
 
 class TestHandlerTracebackPolicyConsistency:
-    """Test cross-handler consistency with same traceback policies"""
+    """The terminal and JSON handlers render the same traceback policy alike."""
 
-    def test_traceback_policy_none_consistency(self):
-        """Test that HIDE policy is applied consistently across handlers"""
-        message = "Error with no traceback"
-
-        # Create handlers
-        terminal_stream = io.StringIO()
+    @staticmethod
+    def _render_both(policy):
+        """Log one exception through both handlers, as a configured logger would."""
+        pytest.importorskip("pythonjsonlogger")
+        from logspark.Filters.TracebackPolicyFilter import TracebackPolicyFilter
+        from logspark.Handlers.SparkJsonHandler import SparkJsonHandler
         from logspark.Handlers.SparkTerminalHandler import SparkTerminalHandler
 
-        terminal_handler = SparkTerminalHandler(stream=terminal_stream)
-
-        json_available = True
         try:
-            from logspark.Handlers.SparkJsonHandler import SparkJsonHandler
-
-            json_stream = io.StringIO()
-            json_handler = SparkJsonHandler(stream=json_stream)
-        except ImportError:
-            json_available = False
-
-        # Create exception
-        try:
+            raise_line = sys._getframe().f_lineno + 1
             raise ValueError("Test exception")
         except ValueError:
             exc_info = sys.exc_info()
 
-        # Create records with HIDE policy
-        record_terminal = logging.LogRecord(
-            name="test",
-            level=logging.ERROR,
-            pathname="test.py",
-            lineno=1,
-            msg=message,
-            args=(),
-            exc_info=exc_info,
-        )
-        record_terminal.traceback_policy = TracebackOptions.HIDE
-
-        if json_available:
-            record_json = logging.LogRecord(
-                name="test",
-                level=logging.ERROR,
-                pathname="test.py",
-                lineno=1,
-                msg=message,
-                args=(),
-                exc_info=exc_info,
+        outputs = []
+        for handler_cls in (SparkTerminalHandler, SparkJsonHandler):
+            stream = io.StringIO()
+            handler = handler_cls(stream=stream, traceback_policy=policy)
+            record = logging.LogRecord(
+                "test", logging.ERROR, "test.py", 1, "Error", (), exc_info
             )
-            record_json.traceback_policy = TracebackOptions.HIDE
+            TracebackPolicyFilter().filter(record)
+            handler.emit(record)
+            outputs.append(stream.getvalue())
+        terminal, json_line = outputs
+        return terminal, json.loads(json_line)["exc_info"], raise_line
 
-        # Emit records — plain LogRecord, policy attribute is not processed by handler
-        terminal_handler.emit(record_terminal)
-        if json_available:
-            json_handler.emit(record_json)
+    def test_hide_shows_type_and_message_only(self):
+        terminal, json_exc, raise_line = self._render_both(TracebackOptions.HIDE)
+        assert "ValueError: Test exception" in terminal
+        assert json_exc == "ValueError: Test exception"
+        assert str(raise_line) not in terminal.split("->", 1)[1]
+        assert str(raise_line) not in json_exc
 
-    def test_traceback_policy_compact_consistency(self):
-        """Test that COMPACT policy produces consistent results across handlers"""
-        message = "Error with compact traceback"
+    def test_compact_shows_the_raising_frame(self):
+        terminal, json_exc, raise_line = self._render_both(TracebackOptions.COMPACT)
+        location = f"test_handler_parity.py:{raise_line}"
+        assert location in terminal
+        assert location in json_exc
 
-        # Create handlers
-        terminal_stream = io.StringIO()
-        from logspark.Handlers.SparkTerminalHandler import SparkTerminalHandler
-
-        terminal_handler = SparkTerminalHandler(stream=terminal_stream)
-
-        json_available = True
-        try:
-            from logspark.Handlers.SparkJsonHandler import SparkJsonHandler
-
-            json_stream = io.StringIO()
-            json_handler = SparkJsonHandler(stream=json_stream)
-        except ImportError:
-            json_available = False
-
-        # Create exception
-        try:
-            raise ValueError("Test exception for compact")
-        except ValueError:
-            exc_info = sys.exc_info()
-
-        # Create records with COMPACT policy
-        record_terminal = logging.LogRecord(
-            name="test",
-            level=logging.ERROR,
-            pathname="test.py",
-            lineno=1,
-            msg=message,
-            args=(),
-            exc_info=exc_info,
-        )
-        record_terminal.traceback_policy = TracebackOptions.COMPACT
-
-        if json_available:
-            record_json = logging.LogRecord(
-                name="test",
-                level=logging.ERROR,
-                pathname="test.py",
-                lineno=1,
-                msg=message,
-                args=(),
-                exc_info=exc_info,
-            )
-            record_json.traceback_policy = TracebackOptions.COMPACT
-
-        # Emit records — plain LogRecord, policy attribute is not processed by handler
-        terminal_handler.emit(record_terminal)
-        if json_available:
-            json_handler.emit(record_json)
-
-    def test_traceback_policy_full_consistency(self):
-        """Test that FULL policy is handled consistently across handlers"""
-        message = "Error with full traceback"
-
-        # Create handlers
-        terminal_stream = io.StringIO()
-        from logspark.Handlers.SparkTerminalHandler import SparkTerminalHandler
-
-        terminal_handler = SparkTerminalHandler(stream=terminal_stream)
-
-        json_available = True
-        try:
-            from logspark.Handlers.SparkJsonHandler import SparkJsonHandler
-
-            json_stream = io.StringIO()
-            json_handler = SparkJsonHandler(stream=json_stream)
-        except ImportError:
-            json_available = False
-
-        # Create exception
-        try:
-            raise ValueError("Test exception for full")
-        except ValueError:
-            exc_info = sys.exc_info()
-
-        # Create records with FULL policy
-        record_terminal = logging.LogRecord(
-            name="test",
-            level=logging.ERROR,
-            pathname="test.py",
-            lineno=1,
-            msg=message,
-            args=(),
-            exc_info=exc_info,
-        )
-        record_terminal.traceback_policy = TracebackOptions.FULL
-
-        if json_available:
-            record_json = logging.LogRecord(
-                name="test",
-                level=logging.ERROR,
-                pathname="test.py",
-                lineno=1,
-                msg=message,
-                args=(),
-                exc_info=exc_info,
-            )
-            record_json.traceback_policy = TracebackOptions.FULL
-
-        # Emit records
-        terminal_handler.emit(record_terminal)
-        if json_available:
-            json_handler.emit(record_json)
-
-        # For FULL policy, behavior may vary between handlers
-        # Terminal handler lets Rich handle it, JSON handler formats it
-        # But both should process without error
-
-        # Verify outputs were produced
-        terminal_output = terminal_stream.getvalue()
-        assert len(terminal_output) > 0
-        assert message in terminal_output
-
-        if json_available:
-            json_output = json_stream.getvalue()
-            assert len(json_output) > 0
-
-            # JSON should have structured exception info
-            parsed = json.loads(json_output.strip())
-            assert message in parsed["message"]
+    def test_full_shows_the_traceback(self):
+        terminal, json_exc, _ = self._render_both(TracebackOptions.FULL)
+        assert "Traceback (most recent call last)" in terminal
+        assert "Traceback (most recent call last)" in json_exc
+        assert "\n" not in json_exc
 
 
 class TestHandlerEnvironmentConsistency:

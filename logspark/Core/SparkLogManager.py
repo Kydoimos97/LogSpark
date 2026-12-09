@@ -175,8 +175,10 @@ class SparkLogManager:
 
         - ``level`` — set the effective log level on each managed logger.
         - ``handlers`` — replace existing handlers; the same list is shared
-          across all managed loggers. Existing handlers are cleared first.
-        - ``filters`` — replace existing filters similarly.
+          across all managed loggers. Existing handlers are cleared first, so
+          ``handlers=[]`` removes them all. ``None`` (the default) leaves them.
+        - ``filters`` — replace existing filters similarly; ``filters=[]``
+          removes them all.
         - ``propagate`` — override the ``propagate`` flag on each managed logger.
         - ``spark_logger_instance`` — copy handlers and filters from the
           supplied ``SparkLogger`` instance instead of specifying them explicitly.
@@ -203,10 +205,10 @@ class SparkLogManager:
                         raise UnfrozenGlobalOperationError(
                             "LogSpark logger needs to be frozen before copying its handlers"
                         )
-                if not handlers:
+                if handlers is None:
                     # noinspection PyTypeChecker,PydanticTypeChecker
                     handlers = list(spark_logger_instance.handlers)
-                if not filters:
+                if filters is None:
                     # noinspection PyTypeChecker,PydanticTypeChecker
                     filters = list(spark_logger_instance.filters)
 
@@ -218,12 +220,12 @@ class SparkLogManager:
             # Apply configuration to all managed loggers
             for managed_logger in self._state.managed_loggers.values():
                 # Clear existing handlers
-                if handlers:
+                if handlers is not None:
                     managed_logger.handlers.clear()
 
                     for h in handlers:
                         managed_logger.addHandler(h)
-                if filters:
+                if filters is not None:
                     managed_logger.filters.clear()
                     for f in filters:
                         managed_logger.addFilter(f)

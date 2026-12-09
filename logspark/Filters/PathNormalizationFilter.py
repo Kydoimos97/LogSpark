@@ -16,8 +16,10 @@ class PathNormalizationFilter(logging.Filter):
     """
     Filter that resolves and normalises source file paths on each log record.
 
-    Populates ``record.spark.filepath``, ``record.spark.filename``,
-    ``record.spark.uri``, and related fields according to ``resolution_mode``:
+    Normalises ``record.spark.filepath``, ``record.spark.filename`` and
+    ``record.spark.uri`` (the log call), and ``record.spark.exc_filepath`` and
+    ``record.spark.exc_filename`` (the raising frame, when present), according to
+    ``resolution_mode``. Line numbers and function names are left as they are:
 
     - ``RELATIVE`` — path relative to the detected project root (falls back to
       ``FILE`` mode when the root cannot be resolved)
@@ -67,15 +69,19 @@ class PathNormalizationFilter(logging.Filter):
         if not has_spark_extra_attributes(record):
             record.spark = SparkRecordAttrs.from_record(record)
 
-        display_path = self._handle_path_resolution(record)
-        link_path = self._handle_link_uri(record)
-
         spark = cast(HasSparkAttributes, record).spark
+        source_path = spark.filepath
+        display_path = self._handle_path_resolution(source_path)
+        link_path = self._handle_link_uri(source_path)
+
         spark.filename = display_path.name
         spark.filepath = display_path
         spark.uri = link_path
-        spark.lineno = record.lineno
-        spark.function = record.funcName
+
+        if spark.exc_filepath is not None:
+            exc_display_path = self._handle_path_resolution(spark.exc_filepath)
+            spark.exc_filename = exc_display_path.name
+            spark.exc_filepath = exc_display_path
 
         if self.inject_base_record:
             record.pathname = str(display_path)
@@ -83,13 +89,8 @@ class PathNormalizationFilter(logging.Filter):
 
         return True
 
-    def _handle_path_resolution(self, record: LogRecord) -> Path:
+    def _handle_path_resolution(self, path: Path) -> Path:
         """Apply the configured resolution mode to produce the display path."""
-        if has_spark_extra_attributes(record):
-            path = record.spark.filepath
-        else:
-            path = Path(record.pathname)
-
         try:
             if self.resolution_mode == PathResolutionSetting.RELATIVE and self.project_root:
                 display_path = Path(path.relative_to(self.project_root).as_posix())
@@ -101,13 +102,8 @@ class PathNormalizationFilter(logging.Filter):
             display_path = Path(path.name)
         return display_path
 
-    def _handle_link_uri(self, record: LogRecord) -> str | None:
+    def _handle_link_uri(self, path: Path) -> str | None:
         """Return a ``file://`` URI for terminal hyperlinks when link_path is enabled and the path is absolute."""
-        if has_spark_extra_attributes(record):
-            path = record.spark.filepath
-        else:
-            path = Path(record.pathname)
-
         if self.link_path and path.is_absolute():
             link_path = path.as_uri()
         else:

@@ -272,8 +272,8 @@ class TestJSONHandlerStructuredFields:
 class TestJSONHandlerTracebackSerialization:
     """Test traceback serialization to single-line format"""
 
-    def test_traceback_policy_none_excludes_exception(self):
-        """Test that HIDE policy excludes exception information"""
+    def test_traceback_policy_hide_keeps_type_and_message(self):
+        """HIDE keeps the exception type and message, without location"""
         from logspark.Handlers.SparkJsonHandler import SparkJsonHandler
 
         test_stream = io.StringIO()
@@ -306,9 +306,8 @@ class TestJSONHandlerTracebackSerialization:
         output = test_stream.getvalue().strip()
         parsed = json.loads(output)
 
-        # Verify no exception information
-        assert "exc_info" not in parsed
-        assert "exc_text" not in parsed or parsed.get("exc_text") is None
+        # Type and message only, no traceback or location
+        assert parsed["exc_info"] == "ValueError: Test exception"
 
     def test_traceback_policy_compact_single_line(self):
         """Test that COMPACT policy produces single-line traceback"""
@@ -627,6 +626,10 @@ class TestJSONHandlerProperties:
                     "exc_text",
                     "stack_info",
                     "asctime",
+                    # Names LogSpark itself sets on a record and the JSON
+                    # formatter leaves out by design
+                    "spark",
+                    "_spark_exc",
                 ]
             ),
             values=st.one_of(
