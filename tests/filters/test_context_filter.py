@@ -96,7 +96,20 @@ class TestContextFilter:
             ContextFilter().filter(record)
         assert record.request_id == "from-extra"
 
-    @pytest.mark.parametrize("name", ["name", "msg", "args", "message", "asctime", "getMessage"])
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "name",
+            "msg",
+            "args",
+            "message",
+            "asctime",
+            "getMessage",
+            "spark",
+            "_spark_exc",
+            "traceback_policy",
+        ],
+    )
     def test_a_reserved_name_is_written_under_the_prefix(self, name: str):
         record = _record()
         original = getattr(record, name, None)

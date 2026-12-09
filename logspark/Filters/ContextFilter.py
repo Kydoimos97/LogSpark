@@ -8,13 +8,17 @@ _BOUND_FIELDS: ContextVar[Mapping[str, Any]] = ContextVar(
     "logspark_bound_context", default=MappingProxyType({})
 )
 
-# Names a field may not take on a record: every attribute and method of a LogRecord, plus the
-# two attributes a formatter adds while formatting.
+# Names a field may not take on a record: every attribute and method of a LogRecord, the
+# two attributes a formatter adds while formatting, and the attributes LogSpark itself reads
+# from a record (its filters' data and the per-record traceback policy).
 _RESERVED_NAMES: frozenset[str] = frozenset(
     {
         *dir(logging.LogRecord("", logging.NOTSET, "", 0, "", None, None)),
         "message",
         "asctime",
+        "spark",
+        "_spark_exc",
+        "traceback_policy",
     }
 )
 

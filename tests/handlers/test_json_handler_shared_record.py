@@ -50,3 +50,13 @@ def test_two_json_handlers_write_the_same_line(logger):
     one, two = json.loads(first.getvalue()), json.loads(second.getvalue())
     one.pop("asctime"), two.pop("asctime")
     assert one == two
+
+
+def test_every_json_handler_gets_the_filepath(logger):
+    first, second = io.StringIO(), io.StringIO()
+    logger.configure(handler=SparkJsonHandler(stream=first), no_freeze=True)
+    logger.addHandler(SparkJsonHandler(stream=second), dedupe=False)
+    logger.info("plain record")
+    one, two = json.loads(first.getvalue()), json.loads(second.getvalue())
+    assert one["filepath"].endswith("test_json_handler_shared_record.py")
+    assert two["filepath"] == one["filepath"]
