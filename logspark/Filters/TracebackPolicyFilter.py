@@ -14,6 +14,11 @@ class TracebackPolicyFilter(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         """Attach SparkRecordAttrs and set the traceback policy flag; always returns True."""
+        # logger.exception() outside an except block gives (None, None, None);
+        # there is no exception to render, so the record is a plain error.
+        if record.exc_info is not None and record.exc_info[0] is None:
+            record.exc_info = None
+
         # Per Record override fall back is initial enable flag
         # this is set for the protocol, normally spark_exc is never set future hook possibly
         if not has_spark_extra_attributes(record):

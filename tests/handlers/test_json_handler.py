@@ -627,6 +627,10 @@ class TestJSONHandlerProperties:
                     "exc_text",
                     "stack_info",
                     "asctime",
+                    # Names LogSpark itself sets on a record and the JSON
+                    # formatter leaves out by design
+                    "spark",
+                    "_spark_exc",
                 ]
             ),
             values=st.one_of(

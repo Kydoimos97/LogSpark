@@ -57,8 +57,8 @@ spark_log_manager.unify(spark_logger_instance=logger, propagate=False)
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `level` | `int \| str \| None` | `None` | Level to apply to all managed loggers. `None` leaves existing levels unchanged. |
-| `handlers` | `list[logging.Handler] \| None` | `None` | Replaces existing handlers on all managed loggers. |
-| `filters` | `list[logging.Filter] \| None` | `None` | Replaces existing filters on all managed loggers. |
+| `handlers` | `list[logging.Handler] \| None` | `None` | Replaces existing handlers on all managed loggers. `[]` removes them all; `None` leaves them as they are. |
+| `filters` | `list[logging.Filter] \| None` | `None` | Replaces existing filters on all managed loggers. `[]` removes them all; `None` leaves them as they are. |
 | `propagate` | `bool \| None` | `None` | Sets propagation on all managed loggers. `None` leaves unchanged. |
 | `spark_logger_instance` | `SparkLogger \| None` | `None` | Copies handlers and filters from the supplied frozen `SparkLogger`. Pass `None` to skip. Requires the instance to be configured and frozen. |
 

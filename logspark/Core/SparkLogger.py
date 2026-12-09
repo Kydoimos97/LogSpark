@@ -170,11 +170,13 @@ class SparkLogger(logging.Logger):
         multiline: bool = True,
     ):
         """Apply filters, handler, level, and ddtrace injection to the logger."""
+        # dedupe=True: a second configure(no_freeze=True) replaces these filters
+        # instead of stacking a second copy of each.
         if traceback_policy is not None:
-            self.addFilter(TracebackPolicyFilter())
+            self.addFilter(TracebackPolicyFilter(), dedupe=True)
 
         if path_resolution is not None:
-            self.addFilter(PathNormalizationFilter(resolution_mode=path_resolution))
+            self.addFilter(PathNormalizationFilter(resolution_mode=path_resolution), dedupe=True)
 
         # Clear existing handlers but preserve filters (including ddtrace)
         self.eject_handlers()
@@ -250,7 +252,7 @@ class SparkLogger(logging.Logger):
         if self.frozen:
             raise FrozenClassException("Cannot add handlers to frozen logger")
         with self._lock:
-            for h in self.handlers:
+            for h in list(self.handlers):
                 if isinstance(hdlr, type(h)):
                     if dedupe:
                         self.handlers.remove(h)
@@ -277,7 +279,7 @@ class SparkLogger(logging.Logger):
         if self.frozen:
             raise FrozenClassException("Cannot add filters to frozen logger")
         with self._lock:
-            for f in self.filters:
+            for f in list(self.filters):
                 if isinstance(filter, type(f)):
                     if dedupe:
                         self.filters.remove(f)
@@ -350,7 +352,6 @@ class SparkLogger(logging.Logger):
         """
         with self._lock:
             # Tear down stdlib logger
-            name = self.name
             self._frozen = False
             for h in self.handlers[:]:
                 self.removeHandler(h)
@@ -358,10 +359,10 @@ class SparkLogger(logging.Logger):
 
             self.eject_filters()
 
-            logging.Logger.manager.loggerDict.pop(name, None)
-
-            # Removing from loggerDict prevents manager._clear_cache() from reaching
-            # this logger, so stale isEnabledFor cache entries must be cleared explicitly.
+            # SparkLogger is never registered in loggerDict, so manager._clear_cache()
+            # does not reach it; stale isEnabledFor cache entries are cleared here.
+            # (The registry is left alone: an entry under this name belongs to
+            # someone else's stdlib logger.)
             getattr(self, "_cache", {}).clear()
 
             # Reset instance state
@@ -404,9 +405,10 @@ class SparkLogger(logging.Logger):
             return
 
         with self._lock:
-            # Create stdlib logger with LogSpark defaults
+            # Handlers added before configure() (e.g. after _reset()) already
+            # receive the records, so no fallback is needed.
             if self.handlers:
-                self._raise_logger_name_conflict()
+                self._pre_config_setup_done = True
                 return
 
             self.setLevel(logging.INFO)
@@ -427,22 +429,3 @@ class SparkLogger(logging.Logger):
                 stacklevel=4,
             )
             self._unconfigured_warning_emitted = True
-
-    def _raise_logger_name_conflict(self) -> None:
-        """Raise RuntimeError when a conflicting logger name already exists in the registry."""
-        raise RuntimeError(
-            (
-                "\nLogSpark invariant violation detected.\n"
-                "    A logger named '{name}' already exists in the global logging registry.\n"
-                "    LogSpark requires exclusive ownership of its managed logger,\n"
-                "    to guarantee single-configuration, determinism, and auditability.\n"
-                "\n"
-                "    This indicates a race condition, re-entrant initialization,\n"
-                "    or external mutation of logging state prior to LogSpark configuration.\n"
-                "\n"
-                "    LogSpark cannot safely continue in this state and uphold its invariants.\n"
-                "    Ensure logging is configured exactly once, early in process startup,\n"
-                "    before any threads, workers, or process pools are created.\n"
-                "    No other code may create or configure this logger name.\n"
-            ).format(name=self._logger_name)
-        )
