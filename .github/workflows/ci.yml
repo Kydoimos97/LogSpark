@@ -6,9 +6,9 @@ on:
       - main
     tags:
       - 'v[0-9]*'
+  # Every pull request, so each layer of a stack (based on the branch below
+  # it, not on main) is tested too.
   pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 jobs:
