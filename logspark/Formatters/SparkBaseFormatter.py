@@ -60,9 +60,9 @@ class SparkBaseFormatMixin:
             exc_text = f"{spark_attrs.exc_name}: {spark_attrs.exc_value}"
         elif traceback_policy == TracebackOptions.COMPACT:
             try:
-                compact_tb = f'{spark_attrs.exc_name}: {spark_attrs.exc_value}\n      At "{spark_attrs.filename}:{spark_attrs.lineno}"'
-                if spark_attrs.name:
-                    compact_tb += f", in {spark_attrs.name}"
+                compact_tb = f'{spark_attrs.exc_name}: {spark_attrs.exc_value}\n      At "{spark_attrs.origin_filename}:{spark_attrs.origin_lineno}"'
+                if spark_attrs.origin_function:
+                    compact_tb += f", in {spark_attrs.origin_function}"
                 exc_text = compact_tb
             except Exception:
                 exc_text = f"{spark_attrs.exc_name}: {spark_attrs.exc_value}"
@@ -88,7 +88,7 @@ class SparkBaseFormatMixin:
         def _sanitize(value: object) -> str:
             return str(value).replace("\n", " ").replace("\r", " ").strip()
 
-        default_text = f"{spark_attrs.exc_name}: {_sanitize(spark_attrs.exc_value)} | {spark_attrs.filename}:{spark_attrs.lineno} in {spark_attrs.name}"
+        default_text = f"{spark_attrs.exc_name}: {_sanitize(spark_attrs.exc_value)} | {spark_attrs.origin_filename}:{spark_attrs.origin_lineno} in {spark_attrs.origin_function}"
         exc_text: str | None = default_text
 
         if traceback_policy == TracebackOptions.HIDE or not spark_attrs.is_exception:

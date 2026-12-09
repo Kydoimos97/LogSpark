@@ -18,6 +18,15 @@ class SparkRecordAttrs:
     allowing path resolution and exception origin to be applied consistently regardless
     of which formatter is active.
 
+    Two locations are kept apart:
+
+    - ``filename``, ``filepath``, ``lineno``, ``function`` and ``uri`` are where the
+      log call was made. Log headers show this location, as stdlib does.
+    - ``exc_filename``, ``exc_filepath``, ``exc_lineno`` and ``exc_function`` are
+      the frame where the exception was raised (the last traceback frame). They are
+      ``None`` when the record carries no traceback. Traceback rendering reads them
+      through the ``origin_*`` properties, which fall back to the call location.
+
     ``from_record()`` is the primary constructor; direct instantiation is for tests only.
     """
 
@@ -30,6 +39,10 @@ class SparkRecordAttrs:
     exc_type: type[BaseException] | None
     exc_value: BaseException | None
     exc_traceback: TracebackType | None = None
+    exc_filename: str | None = None
+    exc_filepath: Path | None = None
+    exc_lineno: int | None = None
+    exc_function: str | None = None
 
     @property
     def is_exception(self) -> bool:
@@ -42,6 +55,21 @@ class SparkRecordAttrs:
     @property
     def name(self) -> str | None:
         return self.function
+
+    @property
+    def origin_filename(self) -> str:
+        """File name of the frame that raised the exception, else of the log call."""
+        return self.exc_filename if self.exc_filename is not None else self.filename
+
+    @property
+    def origin_lineno(self) -> int | None:
+        """Line of the frame that raised the exception, else of the log call."""
+        return self.exc_lineno if self.exc_filename is not None else self.lineno
+
+    @property
+    def origin_function(self) -> str | None:
+        """Function of the frame that raised the exception, else of the log call."""
+        return self.exc_function if self.exc_filename is not None else self.function
 
     @classmethod
     def from_record(cls, record: LogRecord) -> SparkRecordAttrs:
@@ -85,18 +113,22 @@ class SparkRecordAttrs:
             )
             return instance
 
-        # Extract last frame from traceback
+        # The call location stays the log call; the raising frame is kept apart
         tb_frames: list[FrameSummary] | StackSummary = extract_tb(tb)
         last_frame: FrameSummary = tb_frames[-1]
         instance = cls(
-            filename=last_frame.filename,
-            filepath=Path(last_frame.filename),
-            lineno=last_frame.lineno,
-            function=last_frame.name,
+            filename=record.filename,
+            filepath=Path(record.pathname),
+            lineno=record.lineno,
+            function=record.funcName,
             uri=None,
             exc_type=exc_type,
             exc_value=exc_value,
             exc_traceback=tb,
+            exc_filename=Path(last_frame.filename).name,
+            exc_filepath=Path(last_frame.filename),
+            exc_lineno=last_frame.lineno,
+            exc_function=last_frame.name,
         )
         return instance
 

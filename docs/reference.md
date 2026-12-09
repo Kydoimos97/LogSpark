@@ -51,6 +51,7 @@ logger.configure(handler=SparkJsonHandler())
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `stream` | `SupportsWrite` | `sys.stdout` | Output stream |
+| `traceback_policy` | `TracebackOptions \| None` | `None` | How exceptions are written into `exc_info`: `HIDE` gives type and message, `COMPACT` adds the raising frame, `FULL` the whole traceback on one line. `None` writes type, message and the raising frame. |
 
 **Output invariants:**
 
@@ -58,6 +59,8 @@ logger.configure(handler=SparkJsonHandler())
 - No ANSI escape codes
 - Exception tracebacks flattened to single-line strings before serialization
 - `extra` fields appear as top-level JSON keys
+- `filepath` carries the path LogSpark resolved for the record (for example the path relative to the project root), when a LogSpark filter ran on it; `filename` stays the base name
+- uvicorn's `color_message` extra is left out
 
 **Requires:** `python-json-logger`
 
@@ -129,7 +132,7 @@ from logspark.Types.Options import PathResolutionSetting
 f = PathNormalizationFilter(resolution_mode=PathResolutionSetting.RELATIVE)
 ```
 
-After this filter runs, the record carries `record.spark.filepath`, `record.spark.filename`, `record.spark.lineno`, and `record.spark.uri`.
+After this filter runs, the record carries `record.spark.filepath`, `record.spark.filename`, `record.spark.lineno`, and `record.spark.uri`: the location of the log call, which log headers show. For a record with a traceback it also carries `record.spark.exc_filepath`, `record.spark.exc_filename`, `record.spark.exc_lineno` and `record.spark.exc_function`: the frame where the exception was raised, which the `COMPACT` traceback line shows. The filter normalises both paths and leaves line numbers and function names as they are.
 
 ---
 
@@ -138,6 +141,31 @@ After this filter runs, the record carries `record.spark.filepath`, `record.spar
 Marks log records that carry exception info so downstream formatters apply traceback policy correctly. Sets `record._spark_exc = True` and populates `record.spark` with structured exception data.
 
 Attached automatically when `configure()` is called with a `traceback_policy` setting.
+
+---
+
+### ContextFilter
+
+Copies fields bound with `bound_context()` onto every record, so they appear as top-level keys in JSON output and can be named in a stdlib format string. Not attached by `configure()`; add it yourself, normally to the handler so it also covers records that other loggers propagate to it.
+
+```python
+from logspark.Filters import ContextFilter, bound_context
+from logspark.Handlers import SparkJsonHandler
+
+handler = SparkJsonHandler()
+handler.addFilter(ContextFilter())
+
+with bound_context(request_id="r-1"):
+    logger.info("handled")  # {"message": "handled", "request_id": "r-1", ...}
+```
+
+`bound_context()` is backed by `contextvars`: a binding is local to the current thread or asyncio task, blocks nest, and the previous bindings come back on exit. `get_bound_context()` returns the current bindings as a read-only mapping.
+
+A bound field never replaces what the record already has. A field passed with `extra=` on the log call wins, and a field named like a `LogRecord` attribute (`name`, `msg`, `message` and so on) is written under `clash_prefix` plus the name.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `clash_prefix` | `str` | `"ctx_"` | Prefix for a field whose name is a `LogRecord` attribute |
 
 ---
 
@@ -186,6 +214,12 @@ Extends `SparkBaseFormatter` with ANSI color coding by log level. Used automatic
 ### SparkJsonFormatter
 
 Wraps `python-json-logger` to enforce the single-line JSON output invariant. Used by [`SparkJsonHandler`](#sparkjsonhandler). Tracebacks are flattened to single-line strings before serialization.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `drop_fields` | `Iterable[str]` | `("color_message",)` | Record attributes left out of the output; pass `()` to keep everything |
+
+A record that carries LogSpark's attributes gets a `filepath` key with the resolved path in POSIX form. Other keyword arguments go to `python-json-logger`'s `JsonFormatter`.
 
 ---
 

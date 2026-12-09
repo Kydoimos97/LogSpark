@@ -18,6 +18,7 @@ from hypothesis import strategies as st
 
 from logspark.Instance import spark_logger as logger
 from logspark.Core import SparkLogger
+from logspark.Handlers import SparkTerminalHandler
 from logspark.Types import FrozenClassException, InvalidConfigurationError
 from logspark.Types.Exceptions import SparkLoggerUnconfiguredUsageWarning
 
@@ -61,13 +62,13 @@ class TestLifecycleWorkflow:
         ddtrace_filters = [f for f in fresh_logger.filters if isinstance(f, DDTraceInjectionFilter)]
         assert len(ddtrace_filters) == initial_count
 
-    def test_configure_fast_mode_null_handler(self, fresh_logger):
-        """Test that fast mode with no handler uses NullHandler."""
+    def test_configure_fast_mode_keeps_the_terminal_handler(self, fresh_logger):
+        """Fast mode changes callsite resolution only; configure() still writes output."""
         with patch.dict("os.environ", {"LOGSPARK_MODE": "fast"}):
             fresh_logger.configure()
 
             assert len(fresh_logger.handlers) == 1
-            assert isinstance(fresh_logger.handlers[0], logging.NullHandler)
+            assert isinstance(fresh_logger.handlers[0], SparkTerminalHandler)
 
     def test_kill_reset_behavior(self, fresh_logger):
         """Test that _reset() resets logger to unconfigured state."""

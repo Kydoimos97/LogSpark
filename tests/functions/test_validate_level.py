@@ -89,8 +89,6 @@ def test_string_levels_valid():
 
 def test_string_levels_invalid():
     levels = [
-        "debug",
-        "Info",
         "TRACE ",
         " VERBOSE",
         "",
@@ -122,3 +120,9 @@ def test_invalid_level_types():
     for level in levels:
         with pytest.raises(TypeError):
             validate_level(level)
+
+
+def test_string_levels_resolve_case_insensitively():
+    assert validate_level("debug") == logging.DEBUG
+    assert validate_level("Info") == logging.INFO
+    assert validate_level("warn") == logging.WARNING

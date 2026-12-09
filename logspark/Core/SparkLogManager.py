@@ -83,7 +83,12 @@ class SparkLogManager:
         with self._lock:
             self._state.managed_loggers[logger.name] = logger
 
-    def adopt_all(self, ignore: list[str] | None = None, ignore_spark: bool = True) -> None:
+    def adopt_all(
+        self,
+        ignore: list[str] | None = None,
+        ignore_spark: bool = True,
+        include_root: bool = False,
+    ) -> None:
         """
         Snapshot the logging registry and adopt all concrete loggers found.
 
@@ -91,6 +96,13 @@ class SparkLogManager:
         not managed unless explicitly adopted via ``adopt()``. ``PlaceHolder``
         entries in the registry are ignored. By default the ``"LogSpark"``
         logger is excluded via ``ignore_spark=True``.
+
+        The root logger is not part of the logging registry, so it is adopted
+        only with ``include_root=True`` (under its name, ``"root"``). A logger
+        created after the snapshot is not managed, but its records propagate
+        to the root logger; a managed root that ``unify()`` gives a handler
+        then emits them through that handler, instead of through Python's
+        last-resort handler as plain text on stderr.
         """
         ignore = list(ignore) if ignore is not None else []
 
@@ -105,6 +117,11 @@ class SparkLogManager:
                 if isinstance(logger_obj, logging.Logger):
                     if name not in ignore:
                         self._state.managed_loggers[name] = logger_obj
+
+            if include_root:
+                root = logging.getLogger()
+                if root.name not in ignore:
+                    self._state.managed_loggers[root.name] = root
 
     # ----- Release -----
     def release(self, name: str) -> None:
@@ -158,8 +175,10 @@ class SparkLogManager:
 
         - ``level`` — set the effective log level on each managed logger.
         - ``handlers`` — replace existing handlers; the same list is shared
-          across all managed loggers. Existing handlers are cleared first.
-        - ``filters`` — replace existing filters similarly.
+          across all managed loggers. Existing handlers are cleared first, so
+          ``handlers=[]`` removes them all. ``None`` (the default) leaves them.
+        - ``filters`` — replace existing filters similarly; ``filters=[]``
+          removes them all.
         - ``propagate`` — override the ``propagate`` flag on each managed logger.
         - ``spark_logger_instance`` — copy handlers and filters from the
           supplied ``SparkLogger`` instance instead of specifying them explicitly.
@@ -186,10 +205,10 @@ class SparkLogManager:
                         raise UnfrozenGlobalOperationError(
                             "LogSpark logger needs to be frozen before copying its handlers"
                         )
-                if not handlers:
+                if handlers is None:
                     # noinspection PyTypeChecker,PydanticTypeChecker
                     handlers = list(spark_logger_instance.handlers)
-                if not filters:
+                if filters is None:
                     # noinspection PyTypeChecker,PydanticTypeChecker
                     filters = list(spark_logger_instance.filters)
 
@@ -201,12 +220,12 @@ class SparkLogManager:
             # Apply configuration to all managed loggers
             for managed_logger in self._state.managed_loggers.values():
                 # Clear existing handlers
-                if handlers:
+                if handlers is not None:
                     managed_logger.handlers.clear()
 
                     for h in handlers:
                         managed_logger.addHandler(h)
-                if filters:
+                if filters is not None:
                     managed_logger.filters.clear()
                     for f in filters:
                         managed_logger.addFilter(f)
