@@ -17,11 +17,6 @@ def _single_line(text: str) -> str:
     return text.replace("\n", " ").replace("\r", " ").strip()
 
 
-def _single_line(text: str) -> str:
-    """Flatten a text to one line for a JSON field value."""
-    return text.replace("\n", " ").replace("\r", " ").strip()
-
-
 class SparkJsonFormatter(SparkBaseFormatter):
     """
     JSON formatter that enforces a strict single-line-per-record invariant.
