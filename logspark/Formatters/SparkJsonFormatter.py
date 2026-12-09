@@ -1,3 +1,4 @@
+import copy
 import logging
 from typing import Any, Literal, Mapping
 
@@ -49,6 +50,9 @@ class SparkJsonFormatter(SparkBaseFormatter):
 
     def format(self, record: logging.LogRecord) -> str:
         """Apply traceback policy, strip internal attributes, and emit a single-line JSON string."""
+        # Work on a copy: the record is shared by every handler of the logger,
+        # and the steps below clear exc_info and remove the spark attributes.
+        record = copy.copy(record)
         record = self.process_spark_log_record(record, self._multiline, self._tb_policy)
 
         # Enforce single-line invariant on exc field values.
