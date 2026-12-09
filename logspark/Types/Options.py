@@ -6,13 +6,6 @@ from typing import TypeVar
 E = TypeVar("E", bound=Enum)
 
 
-class PresetOptions(str, Enum):
-    """Named presets for quick handler selection in ``configure()``."""
-
-    TERMINAL = "terminal"
-    JSON = "json"
-
-
 @dataclass
 class SparkRichHandlerSettings:
     """

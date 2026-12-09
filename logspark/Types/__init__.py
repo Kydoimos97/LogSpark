@@ -10,7 +10,6 @@ from .Exceptions import (
 )
 from .Options import (
     PathResolutionSetting,
-    PresetOptions,
     SparkRichHandlerSettings,
     TracebackOptions,
 )
@@ -28,7 +27,6 @@ __all__ = [
     "UnfrozenGlobalOperationError",
     "TracebackOptions",
     "PathResolutionSetting",
-    "PresetOptions",
     "SparkRichHandlerSettings",
     "is_singleton",
 ]

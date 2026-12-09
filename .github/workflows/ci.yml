@@ -43,6 +43,37 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
 
+  lint:
+    # Advisory until the existing findings on main are fixed: each step
+    # reports its result without failing the job.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Python and uv
+        uses: astral-sh/setup-uv@v8.0.0
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: uv sync --all-groups
+
+      - name: Ruff lint
+        continue-on-error: true
+        run: uv run ruff check .
+
+      - name: Ruff format
+        continue-on-error: true
+        run: uv run ruff format --check .
+
+      - name: Type check (mypy, strict)
+        continue-on-error: true
+        run: uv run mypy ./logspark
+
   release:
     needs: test
     if: startsWith(github.ref, 'refs/tags/v')
