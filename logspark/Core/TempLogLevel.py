@@ -94,7 +94,12 @@ class TempLogLevel:
         """Store and validate the target level, and the logger to change."""
         self.target_level = validate_level(level)
         self._logger = logger
-        self._local = threading.local()
+        # Open scopes of this instance, shared by all threads. They all carry
+        # the same target level, so whichever thread exits may close any of
+        # them; this keeps a scope that is left in another thread (a generator
+        # resumed from a thread pool) from staying open.
+        self._open_scopes: list[tuple["SparkLogger", object]] = []
+        self._open_lock = threading.Lock()
 
     def _resolve_logger(self) -> "SparkLogger":
         if self._logger is not None:
@@ -107,12 +112,8 @@ class TempLogLevel:
         """Open a scope: set the target level on the logger."""
         logger = self._resolve_logger()
         token = _ACTIVE_SCOPES.enter(logger, self.target_level)
-        # One instance can be entered several times at once (a decorated
-        # function that recurses or runs in several threads), so each thread
-        # keeps a stack of its own open scopes.
-        stack: list[tuple["SparkLogger", object]] = getattr(self._local, "stack", [])
-        stack.append((logger, token))
-        self._local.stack = stack
+        with self._open_lock:
+            self._open_scopes.append((logger, token))
         return self
 
     def __exit__(
@@ -121,11 +122,11 @@ class TempLogLevel:
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
-        """Close the most recent scope opened by this thread."""
-        stack: list[tuple["SparkLogger", object]] = getattr(self._local, "stack", [])
-        if not stack:
-            return
-        logger, token = stack.pop()
+        """Close one open scope of this instance."""
+        with self._open_lock:
+            if not self._open_scopes:
+                return
+            logger, token = self._open_scopes.pop()
         _ACTIVE_SCOPES.exit(logger, token)
 
     def __call__(self, func: Callable[..., Any]) -> Callable[..., Any]:

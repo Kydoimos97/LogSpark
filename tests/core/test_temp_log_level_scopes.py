@@ -62,6 +62,7 @@ class TestOverlappingScopes:
         first_entered = threading.Event()
         second_entered = threading.Event()
         first_exited = threading.Event()
+        level_while_second_open: list[int] = []
         scope = TempLogLevel(logging.DEBUG, logger=own_logger)
 
         @scope
@@ -73,7 +74,7 @@ class TestOverlappingScopes:
         def second() -> None:
             second_entered.set()
             first_exited.wait(timeout=5)
-            assert own_logger.level == logging.DEBUG
+            level_while_second_open.append(own_logger.level)
 
         t1 = threading.Thread(target=first)
         t1.start()
@@ -83,4 +84,21 @@ class TestOverlappingScopes:
         t1.join(timeout=5)
         first_exited.set()
         t2.join(timeout=5)
+        assert level_while_second_open == [logging.DEBUG]
+        assert own_logger.level == logging.WARNING
+
+    def test_scope_left_in_another_thread_restores_the_level(self, own_logger):
+        """A generator entered in one thread and finished in another (a thread pool)."""
+        scope = TempLogLevel(logging.DEBUG, logger=own_logger)
+
+        def stream():
+            with scope:
+                yield own_logger.level
+                yield own_logger.level
+
+        generator = stream()
+        assert next(generator) == logging.DEBUG
+        finisher = threading.Thread(target=lambda: list(generator))
+        finisher.start()
+        finisher.join(timeout=5)
         assert own_logger.level == logging.WARNING
