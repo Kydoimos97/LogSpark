@@ -17,11 +17,14 @@ _CALIBRATION_DEPTH = 500  # Deep enough for Hypothesis + Pytest + Middleware sta
 
 def _get_mro_prefixes(cls: type | None) -> frozenset[str]:
     """
-    Derive internal package prefixes from the MRO of a logger class.
+    Derive the internal module prefixes from the MRO of a logger class.
 
     For the base SparkLogger (or None), returns frozenset({"logspark"}).
-    For subclasses like WrenchLogger(SparkLogger), returns prefixes for
-    all intermediate classes up to and including SparkLogger in logspark.
+    For subclasses like WrenchLogger(SparkLogger), adds the module that
+    defines each intermediate class, so wrapper methods are skipped. Only that
+    module is added, not its top-level package: a subclass in
+    ``myapp.logging`` makes ``myapp.logging`` internal, while callers in
+    ``myapp.api`` stay the callsite.
 
     Results are cached in _PREFIX_CACHE to avoid repeated MRO walks.
     """
@@ -38,9 +41,11 @@ def _get_mro_prefixes(cls: type | None) -> frozenset[str]:
         root = mod.split(".", 1)[0]
         if not root or root in {"logging", "builtins"}:
             continue
-        prefixes.add(root)
-        if root == "logspark" and klass.__name__ == "SparkLogger":
-            break
+        if root == "logspark":
+            if klass.__name__ == "SparkLogger":
+                break
+            continue
+        prefixes.add(mod)
 
     result = frozenset(prefixes)
     _PREFIX_CACHE[cls] = result
